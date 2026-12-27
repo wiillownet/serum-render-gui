@@ -24,22 +24,31 @@ batch-render Serum 1 (`.fxp`) and Serum 2 (`.SerumPreset`) presets to audio.
 
 ## Requirements
 
-- macOS, Windows or Linux with Python 3.11 or 3.12
 - Serum 1 and/or Serum 2
+- For the app: a Mac with Apple silicon and macOS 14.4 or later. Python is
+  included. It has only been run on macOS 26.
+- From source: Python 3.11 or 3.12 on macOS or Windows. Windows is untested.
 
 ## Install
 
 **macOS app:** download `Serum Render` from the
 [latest release](https://github.com/wiillownet/serum-render-gui/releases/latest).
-It is not signed yet, so the first launch is right-click > Open.
+It is not signed yet, so macOS blocks the first launch. Open it once, close
+the warning, then go to System Settings > Privacy & Security, scroll to
+Security and click Open Anyway.
 
 **From source:**
 
 ```bash
-python -m venv .venv
+git clone https://github.com/wiillownet/serum-render-gui.git
+cd serum-render-gui
+python3.12 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/serum-render-gui
 ```
+
+On Windows, use `py -3.12 -m venv .venv` and `.venv\Scripts\` in place of
+`.venv/bin/`.
 
 **Build the app yourself:**
 
@@ -55,7 +64,7 @@ folder. Confirm them and choose an output folder.
 
 ## How it works
 
-Rendering runs as `python -m serum_render ... --json` in a child process. Its
+Rendering runs serum-render with `--json` in a child process. Its
 NDJSON event stream drives the progress bar, the failure list and the log.
 Planning (discovery, counting, collision detection) runs in-process on every
 change and never loads a plugin.
@@ -63,6 +72,7 @@ change and never loads a plugin.
 ## Development
 
 ```bash
+.venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest tests/ -q
 ```
 

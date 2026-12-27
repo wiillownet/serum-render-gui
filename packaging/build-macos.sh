@@ -68,6 +68,8 @@ done
 rm -f "$PS"/Qt/plugins/platforms/libqminimal.dylib
 find "$PS/Qt/plugins/imageformats" -name "*.dylib" ! -name "libqsvg.dylib" -delete
 
+# LSMinimumSystemVersion below is what the bundled Qt frameworks declare
+# (otool -l ... | grep minos). Check it again when PySide6 moves.
 cp assets/icon.icns "$RES/icon.icns"
 cat > "$APP/Contents/MacOS/launcher" <<'SH'
 #!/bin/sh
@@ -87,7 +89,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>launcher</string>
   <key>CFBundleIconFile</key><string>icon</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 </dict></plist>
