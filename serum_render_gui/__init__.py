@@ -1,3 +1,5 @@
 """serum-render GUI: a desktop launcher and monitor for serum-render."""
 
-__version__ = "0.1.0"
+from importlib.metadata import version
+
+__version__ = version("serum-render-gui")
