@@ -36,12 +36,23 @@ _STDERR_TAIL = 200
 BUNDLED_INTERPRETER: str | None = None
 
 
+# serum-render's CLI, minus its fallback to a plugin in the standard install
+# location: the GUI passes every plugin it means to use, and a blank field
+# means that synth is left out. `-c`, not a module of ours: loky's workers
+# re-import a main module by name, and this one must not run twice.
+CHILD_ARGS = (
+    "-c",
+    "import serum_render.cli as cli; "
+    "cli.default_plugin_path = lambda *a, **k: None; cli.app()",
+)
+
+
 class SchemaMismatch(RuntimeError):
     """The child announced an event-stream version this GUI cannot read."""
 
 
 def interpreter() -> str:
-    """The interpreter to run `-m serum_render` with.
+    """The interpreter to run serum-render with.
 
     Not `sys.executable` unconditionally. In a PyInstaller bundle that is the
     GUI binary, so launching it re-opens the GUI instead of rendering — silently,
@@ -150,7 +161,7 @@ class RenderRunner(QObject):
                 QProcess.UnixProcessFlag.CreateNewSession
             )
         proc.setProgram(interpreter())
-        proc.setArguments(["-m", "serum_render", *build_argv(params)])
+        proc.setArguments([*CHILD_ARGS, *build_argv(params)])
         proc.setReadChannel(QProcess.ProcessChannel.StandardOutput)
         proc.started.connect(self._on_started)
         proc.readyReadStandardOutput.connect(self._on_stdout)
@@ -230,7 +241,7 @@ class RenderRunner(QObject):
         if error == QProcess.ProcessError.FailedToStart:
             self._proc = None
             self.failed.emit(
-                f"Could not start serum-render: {interpreter()} -m serum_render"
+                f"Could not start serum-render with {interpreter()}"
             )
 
     def _on_finished(self, exit_code: int, _status: QProcess.ExitStatus) -> None:
@@ -280,7 +291,8 @@ def kill_group(pgid: int) -> None:
 
 
 def looks_like_render(pid: int) -> bool:
-    """True if `pid` is alive and is a `python -m serum_render` process.
+    """True if `pid` is alive and is the render child (its
+    command line names serum_render).
     Guards the orphan reaper against a recycled pid."""
     if sys.platform == "win32":
         cmd = ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"]
