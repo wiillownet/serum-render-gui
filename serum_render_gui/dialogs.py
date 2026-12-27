@@ -323,7 +323,7 @@ class TableDialog(_Dialog):
     retry = Signal()
 
     def __init__(self, parent, title: str, headers: tuple[str, str],
-                 rows: list[tuple[str, str, str]], hint: str, retry_count: int = 0,
+                 rows: list[tuple[str, str, str]], hint: str, can_retry: bool = False,
                  copy_text: str = "", col1_mono: bool = False) -> None:
         super().__init__(parent, 560, title, 12)
         table = QTableWidget(len(rows), 2)
@@ -371,8 +371,8 @@ class TableDialog(_Dialog):
         self.vbox.addWidget(self.hint_label(hint))
 
         buttons = []
-        if retry_count:
-            rb = dialog_button(S.retry_n(retry_count))
+        if can_retry:
+            rb = dialog_button(S.RETRY)
             rb.clicked.connect(self._retry)
             buttons.append(rb)
         cp = dialog_button(S.COPY)
@@ -385,6 +385,20 @@ class TableDialog(_Dialog):
     def _retry(self) -> None:
         self.accept()
         self.retry.emit()
+
+
+class RetryDialog(_Dialog):
+    """Says how many presets Retry will render, before it deletes anything."""
+
+    def __init__(self, parent, total: int, listed: int) -> None:
+        super().__init__(parent, 440, S.retry_title(total), 14)
+        self.vbox.addWidget(self.hint_label(S.retry_body(total, listed)))
+        cancel = dialog_button(S.CANCEL)
+        cancel.clicked.connect(self.reject)
+        cancel.setDefault(True)
+        go = dialog_button(S.render_n(total), "primary")
+        go.clicked.connect(self.accept)
+        self.vbox.addWidget(self.button_row(cancel, go))
 
 
 # ---- Save profile / unsaved changes --------------------------------------

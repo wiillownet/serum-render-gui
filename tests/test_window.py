@@ -13,7 +13,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 from serum_render_gui import style, strings as S  # noqa: E402
 from serum_render_gui.main import MainWindow  # noqa: E402
@@ -281,6 +281,9 @@ def test_silent_renders_get_their_own_button_and_targeted_retry(app, win):
 
     launched = []
     win.runner.start = lambda p: launched.append(p)
+    win._confirm_retry = lambda total, listed: True
+    for other in win._plan.output_paths:  # the rest of the folder is rendered
+        _touch(Path(other))
     win.spins["note"].setValue(60)  # the point of retrying: a different note
     win._retry_silent()
 
@@ -289,3 +292,83 @@ def test_silent_renders_get_their_own_button_and_targeted_retry(app, win):
     assert launched[0].note == 60  # used the window's current params, not the batch's
     assert launched[0].skip_existing is True
     assert win._batch["total"] == 1
+
+
+# ---- Retry: the count, the question, and what it deletes --------------------
+
+
+def _finished(win, failures=(), silent=(), params=None):
+    """A batch that ended, as _launch and _end_batch leave it."""
+    plan = win._plan
+    win._last = {"params": params or win.params(), "failures": [(p, "boom") for p in failures],
+                 "silent_files": [(p, 0.0) for p in silent],
+                 "output_for": dict(zip(plan.preset_paths, plan.output_paths))}
+
+
+@pytest.fixture
+def retry(win, monkeypatch):
+    """Records what Retry asks and what it launches; the answer is yes."""
+    seen = {"asked": [], "launched": [], "answer": True}
+    monkeypatch.setattr(win, "_confirm_retry", lambda total, listed: (
+        seen["asked"].append((total, listed)), seen["answer"])[1])
+    monkeypatch.setattr(win.runner, "start", seen["launched"].append)
+    return seen
+
+
+def test_retry_after_stop_counts_the_presets_that_never_ran(win, retry):
+    failed, unstarted = win._plan.preset_paths
+    _finished(win, failures=[failed])
+    win._retry()
+    assert retry["asked"] == [(2, 1)]
+    assert win._batch["total"] == 2
+    assert len(retry["launched"]) == 1
+
+
+def test_retry_counts_only_the_failure_when_the_rest_is_done(win, retry):
+    failed, done = win._plan.preset_paths
+    for out in win._plan.output_paths:
+        _touch(Path(out))
+    _finished(win, failures=[failed])
+    win._retry()
+    assert retry["asked"] == [(1, 1)]
+    assert win._batch["total"] == 1
+    assert not Path(win._last["output_for"][failed]).exists()
+    assert Path(win._last["output_for"][done]).exists()
+
+
+def test_silent_retry_counts_every_file_a_new_name_leaves_missing(win, retry):
+    win.template.setText("{preset}_{note}")
+    for out in win._plan.output_paths:
+        _touch(Path(out))
+    _finished(win, silent=[win._plan.preset_paths[0]])
+    win.spins["note"].setValue(60)
+    win._retry_silent()
+    assert retry["asked"] == [(2, 1)]
+    assert win._batch["total"] == 2
+    # A retry of this batch must delete the files it wrote, not the old ones.
+    assert all(out.endswith("_60.wav") for out in win._batch["output_for"].values())
+
+
+def test_retry_declined_deletes_and_launches_nothing(win, retry):
+    for out in win._plan.output_paths:
+        _touch(Path(out))
+    _finished(win, failures=[win._plan.preset_paths[0]], silent=[win._plan.preset_paths[1]])
+    retry["answer"] = False
+    win._retry()
+    win._retry_silent()
+    assert len(retry["asked"]) == 2
+    assert retry["launched"] == [] and win._batch is None
+    assert all(Path(out).exists() for out in win._plan.output_paths)
+
+
+def test_retry_dialog_names_the_number_and_defaults_to_cancel(app, win):
+    from serum_render_gui.dialogs import RetryDialog
+
+    dlg = RetryDialog(win, 11, 1)
+    buttons = {b.text(): b for b in dlg.findChildren(QPushButton)}
+    assert set(buttons) == {"Cancel", "Render 11"}
+    assert buttons["Cancel"].isDefault()
+    text = " ".join(lab.text() for lab in dlg.findChildren(QLabel))
+    assert "11 presets" in text and "10" in text
+    alone = RetryDialog(win, 1, 1)
+    assert "Retry will render 1 preset" in [lab.text() for lab in alone.findChildren(QLabel)]
