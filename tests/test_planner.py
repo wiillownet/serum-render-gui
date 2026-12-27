@@ -297,3 +297,14 @@ def test_compose_fast_matches_in_single_file_mode(tmp_path):
     slow = compose_filename("{subdir}/{preset}", path, None, 48, 127, PresetFormat.SERUM1)
     fast = compose_fast("{subdir}/{preset}", _tokens_for(path, PresetFormat.SERUM1, None), 48, 127)
     assert fast == slow == "x"
+
+
+def test_names_that_differ_only_in_case_collide(params):
+    """macOS and Windows disks would keep one of the two files."""
+    _touch(params.presets_dir / "A" / "Bass.fxp")
+    _touch(params.presets_dir / "B" / "bass.fxp")
+    flat = RenderParams(**{**params.as_dict(), "filename_template": "{preset}"})
+    result = plan(scan(params.presets_dir), flat)
+    assert len(result.collisions) == 1
+    assert len(result.collisions[0].presets) == 2
+    assert result.blocked
