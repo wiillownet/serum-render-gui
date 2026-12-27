@@ -1,6 +1,7 @@
 """Pure-function coverage for the subprocess runner. No Qt event loop."""
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
@@ -111,3 +112,43 @@ def test_silence_is_judged_from_the_reported_peak():
     assert is_silent({"status": "ok", "peak": 5e-4})  # -66 dBFS
     assert not is_silent({"status": "ok", "peak": 0.01})
     assert not is_silent({"status": "ok"})  # older serum-render: no peak, no claim
+
+
+# ---- the render child ------------------------------------------------------
+
+
+def test_child_does_not_fall_back_to_an_installed_plugin(tmp_path):
+    """A blank plugin field means that synth is left out. The CLI on its own
+    would fill in the standard install, so the child has that turned off."""
+    import subprocess
+
+    from serum_render_gui.runner import CHILD_ARGS
+
+    (tmp_path / "Serum.vst").mkdir()
+    presets = tmp_path / "presets"
+    presets.mkdir()
+    (presets / "a.fxp").write_bytes(b"")
+    (presets / "b.SerumPreset").write_bytes(b"")
+    # Stands in for a machine that has Serum 2 in the standard location.
+    (tmp_path / "sitecustomize.py").write_text(
+        "import serum_render.config as c\n"
+        f"c.default_plugin_path = lambda *a, **k: __import__('pathlib').Path({str(tmp_path / 'Serum.vst')!r})\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, *CHILD_ARGS, str(presets), str(tmp_path / "out"),
+         "--serum1", str(tmp_path / "Serum.vst"), "--skip-missing-format", "--dry-run"],
+        capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "Would render 1 preset(s)" in proc.stdout
+    assert "Using default" not in proc.stderr
+
+
+def test_version_matches_pyproject():
+    import tomllib
+    from pathlib import Path
+
+    import serum_render_gui
+
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    assert serum_render_gui.__version__ == tomllib.loads(pyproject.read_text())["project"]["version"]
