@@ -268,8 +268,29 @@ SAVE = "Save"
 DISCARD = "Discard"
 
 
-def retry_n(n: int) -> str:
-    return f"Retry {n}"
+RETRY = "Retry…"
+
+
+def _presets(n: int) -> str:
+    return "1 preset" if n == 1 else f"{n} presets"
+
+
+def retry_title(total: int) -> str:
+    return f"Retry will render {_presets(total)}"
+
+
+def retry_body(total: int, listed: int) -> str:
+    rest = total - listed
+    if rest <= 0:
+        return "Only the presets in the list render again. Their old files are replaced."
+    return (
+        f"{listed} from the list, and {rest} more with no file in the output folder "
+        "under these settings. That happens after a stopped batch, or when a setting "
+        "that changes the file name is different now."
+    )
+
+
+NOTHING_TO_RETRY = "Nothing to retry"
 
 
 def failures_title(n: int) -> str:
@@ -280,8 +301,7 @@ def batch_stopped_title(n: int) -> str:
     return f"Batch stopped after {n} renders"
 
 
-def failures_hint(n: int) -> str:
-    return f"Retry re-renders these {n} with the settings this batch used, whatever the window says now."
+FAILURES_HINT = "Retry uses the settings this batch used, whatever the window says now, and asks first."
 
 
 FAILURES_HINT_CHANGED = (
@@ -321,8 +341,8 @@ def silent_title(n: int) -> str:
 def silent_hint(n: int) -> str:
     return (
         f"These {n} rendered with no audible sound, usually because nothing is mapped "
-        "at this note. Retry re-renders them with whatever Note and settings are in "
-        "the window now, not the ones this batch used."
+        "at this note. Retry uses the Note and settings in the window now, not the ones "
+        "this batch used, and asks first."
     )
 
 

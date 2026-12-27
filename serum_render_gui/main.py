@@ -38,7 +38,7 @@ from serum_render.output import FORMATS
 
 from . import strings as S
 from . import style
-from .dialogs import LogWindow, ProfileManager, SaveProfileDialog, SetupSheet, TableDialog, UnsavedDialog
+from .dialogs import LogWindow, ProfileManager, RetryDialog, SaveProfileDialog, SetupSheet, TableDialog, UnsavedDialog
 from .planner import Library, Plan, RenderParams, _EXTENSION_FOR, build_argv, compose_fast, plan, scan
 from .profiles import PROFILE_KEYS, ProfileStore, built_in_values
 from .runner import is_silent, RenderRunner, reap_orphan
@@ -838,7 +838,7 @@ class MainWindow(QMainWindow):
                     for p, peak in b["silent_files"]]
             text = "\n".join(f"{p}\t{peak}" for p, peak in b["silent_files"])
             dlg = TableDialog(self, S.silent_title(len(rows)), (S.COL_PRESET, S.COL_PEAK), rows,
-                              S.silent_hint(len(rows)), retry_count=len(rows), copy_text=text)
+                              S.silent_hint(len(rows)), can_retry=True, copy_text=text)
             dlg.retry.connect(self._retry_silent)
             dlg.exec()
             return
@@ -852,8 +852,8 @@ class MainWindow(QMainWindow):
         text = "\n".join(f"{p}\t{e}" for p, e in b["failures"])
         changed = self._params_differ(b["params"])
         dlg = TableDialog(self, S.failures_title(len(rows)), (S.COL_PRESET, S.COL_ERROR), rows,
-                          S.FAILURES_HINT_CHANGED if changed else S.failures_hint(len(rows)),
-                          retry_count=len(rows), copy_text=text)
+                          S.FAILURES_HINT_CHANGED if changed else S.FAILURES_HINT,
+                          can_retry=True, copy_text=text)
         dlg.retry.connect(self._retry)
         dlg.exec()
 
@@ -865,37 +865,39 @@ class MainWindow(QMainWindow):
         return dataclasses.replace(now, **strip) != dataclasses.replace(launched, **strip)
 
     def _retry(self) -> None:
-        """Delete the failed presets' outputs, then re-run the original
-        parameters with --skip-existing. See CORRECTIONS.md section 5."""
-        b = self._last
-        if self._batch is not None:
-            return
-        for preset, _err in b["failures"]:
-            out = b["output_for"].get(preset)
-            if out and Path(out).exists():
-                Path(out).unlink()
-        p = dataclasses.replace(b["params"], skip_existing=True)
-        self._launch(p, len(b["failures"]), retry=True)
-        self._batch["output_for"] = b["output_for"]
+        """Re-run the failed presets with the settings their batch used."""
+        self._retry_listed([p for p, _err in self._last["failures"]], self._last["params"])
 
     def _retry_silent(self) -> None:
-        """Delete the silent presets' outputs, then re-render just those with
-        whatever the window holds now -- a changed Note is the point, unlike
-        _retry, which deliberately replays the original batch's settings."""
-        b = self._last
-        if self._batch is not None:
+        """Re-run the silent presets with whatever the window holds now -- a
+        changed Note is the point, unlike _retry, which deliberately replays
+        the original batch's settings."""
+        self._retry_listed([p for p, _peak in self._last["silent_files"]], self.params())
+
+    def _retry_listed(self, listed: list[str], params: RenderParams | None) -> None:
+        """Delete the listed presets' outputs, then run the whole folder with
+        --skip-existing. See CORRECTIONS.md section 5. That also renders every
+        other preset with no file yet, so count those and ask first."""
+        if self._batch is not None or params is None:
             return
-        presets = [p for p, _peak in b["silent_files"]]
-        for preset in presets:
-            out = b["output_for"].get(preset)
-            if out and Path(out).exists():
-                Path(out).unlink()
-        p = self.params()
-        if p is None:
+        p = dataclasses.replace(params, skip_existing=True)
+        wrote = self._last["output_for"]
+        stale = {wrote[preset] for preset in listed if preset in wrote}
+        # A fresh scan: the CLI does its own, and the folder may have changed.
+        now = plan(scan(p.presets_dir, recurse=not p.no_recurse), p)
+        total = sum(out in stale or not Path(out).exists() for out in now.output_paths)
+        if not total:
+            self._set_status(S.NOTHING_TO_RETRY, True)
             return
-        p = dataclasses.replace(p, skip_existing=True)
-        self._launch(p, len(presets), retry=True)
-        self._batch["output_for"] = b["output_for"]
+        if not self._confirm_retry(total, len(listed)):
+            return
+        for out in stale:
+            Path(out).unlink(missing_ok=True)
+        self._launch(p, total, retry=True)
+        self._batch["output_for"] = dict(zip(now.preset_paths, now.output_paths))
+
+    def _confirm_retry(self, total: int, listed: int) -> bool:
+        return bool(RetryDialog(self, total, listed).exec())
 
     def _show_log(self) -> None:
         self.log.show()
