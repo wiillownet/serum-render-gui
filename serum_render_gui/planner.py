@@ -272,20 +272,23 @@ def _collisions(
 
     An empty stem is not a collision. `resolve_output_paths` gives each one a
     distinct `preset_NNNN` fallback, so they never actually contend.
+
+    Case is ignored, as `resolve_output_paths` does: macOS and Windows disks
+    would keep one of the two files. The first spelling names the collision.
     """
-    by_stem: dict[str, list[str]] = defaultdict(list)
+    by_stem: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for stem, (path, _) in zip(stems, preset_files):
         if stem:
-            by_stem[stem].append(str(path))
+            by_stem[stem.casefold()].append((stem, str(path)))
     return tuple(
-        Collision(stem=stem, presets=tuple(paths))
-        for stem, paths in sorted(by_stem.items())
-        if len(paths) > 1
+        Collision(stem=claims[0][0], presets=tuple(path for _, path in claims))
+        for _, claims in sorted(by_stem.items())
+        if len(claims) > 1
     )
 
 
 def build_argv(params: RenderParams) -> list[str]:
-    """Flags for `python -m serum_render`, without the interpreter or `-m`.
+    """Flags for serum-render, without the command itself.
 
     Every value is passed explicitly rather than relying on the CLI's defaults:
     a launcher that omits a flag inherits whatever that default becomes in a
