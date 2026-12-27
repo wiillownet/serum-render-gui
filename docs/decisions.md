@@ -185,3 +185,43 @@ With the default template that yields `{format}/{subdir}/{preset}` → `serum1/B
 **Reason:** the earlier plan was a delete button mirroring Retry's failure-cleanup. But a silent render is usually fixable, not just removable: a drum kit or Korg preset with nothing mapped at note 48 often has real sound at another note. Reusing the batch's own settings (like the Failures retry does) would reproduce the same silence; using the window's current settings makes "bump Note, click Retry" the actual workaround. Verified live on the two always-silent presets from the sweep: one became audible at note 60 (peak 0.28), the Korg M1 stayed silent and was correctly re-flagged.
 
 **Alternatives considered:** a Delete button (discussed earlier, shelved — destructive and doesn't use the information already in hand). Auto-retrying at several notes without asking (more automatic, but guesses at a note the user didn't choose and changes output silently).
+
+## 2026-12-27 — Move to serum-render 0.7.3
+Status: Accepted
+Confidence: High
+Decision: The dependency goes from `>=0.6,<0.7` to `>=0.7.3,<0.8`. The GUI passes neither `--keep-mpe` nor `--multisample-wait`, so both keep serum-render's defaults: MPE off, and a 10 second wait for each MultiSample preset. Ships as 0.3.0.
+Reason: 0.6 lets a bad FX entry reach Serum, leaves temp folders behind and renders some MultiSample presets before their samples are ready. The floor is 0.7.3 because that release always ends a crashed batch with a `done` event, which the footer waits for, and keeps names that differ only in case apart, which collision detection assumes. The `--json` stream is the same shape for a run without `--keep-mpe`.
+Alternatives considered: Showing both as controls (more to explain in a window meant to be simple; the CLI has them).
+Revisit if: people ask for either control, or serum-render 0.8 ships.
+
+## 2026-12-27 — Retry counts what will render, and asks first
+Status: Accepted
+Confidence: High
+Decision: Retry still deletes the listed presets' files and runs the whole folder with `--skip-existing`, as decided on 2026-09-06. It now plans that run first, counts every preset with no file as well as the listed ones, and shows the number in a dialog that defaults to Cancel. Nothing is deleted until the answer is yes. This replaces the failure count as the footer's total.
+Reason: After a stopped batch, or when the Note is part of the file name, the other presets have no file either, so "Retry 1" rendered 11 of 13 presets in one test. The CLI has no way to take a list of presets, so the run can't be limited, but the number can be right.
+Alternatives considered: Asking only when the two numbers differ (the same button would sometimes start at once and sometimes not). Creating placeholder files for the others so they are skipped (leaves junk behind if the batch dies).
+Revisit if: serum-render accepts a list of presets.
+
+## 2026-12-27 — A blank plugin field leaves that synth out
+Status: Accepted
+Confidence: Medium
+Decision: The render child runs serum-render's CLI through `python -c`, with `serum_render.cli.default_plugin_path` replaced by a function that finds nothing. `CHILD_ARGS` in runner.py holds it.
+Reason: The planner counts a synth with no plugin as skipped, but the CLI on its own fills in the standard install and renders those presets anyway. The GUI always passes the plugins it means to use. It is `-c` rather than a module of ours because loky's workers import a named main module again.
+Alternatives considered: A flag in serum-render (a new flag is a minor release there, and this is a fix for 0.7). Having the planner use the standard install too (then a synth can't be left out).
+Revisit if: serum-render's next minor release can take a flag for this; a test runs the real child, so a renamed function fails there.
+
+## 2026-12-27 — The app asks for macOS 14.4
+Status: Accepted
+Confidence: Medium
+Decision: `LSMinimumSystemVersion` goes from 12.0 to 14.4, the version the bundled Qt frameworks declare.
+Reason: 12.0 let the app start on systems its own libraries don't support. PySide6's binding files are stamped with the macOS they were built on (15 for 6.11, 26 for 6.12), although the wheel says 14; no macOS 26 only C++ library function turned up in the 6.12 ones, so the stamp is not used as the limit. The app has only been run on macOS 26.
+Alternatives considered: 26.0 (the only version tested, but shuts out systems that probably work). An older PySide6 (its stamp is 15, so it settles nothing).
+Revisit if: someone reports it failing on macOS 14 or 15, or PySide6 moves.
+
+## 2026-12-27 — CI runs the tests on macOS only
+Status: Accepted
+Confidence: Medium
+Decision: `.github/workflows/tests.yml` runs the suite on macOS with Python 3.11 and 3.12.
+Reason: macOS is where the app ships and where the tests are known to pass.
+Alternatives considered: Windows as well (nobody has run the suite there, so its first result would be a porting task).
+Revisit if: a Windows build starts, or someone can test on Windows.
